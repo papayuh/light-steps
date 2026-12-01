@@ -109,6 +109,20 @@ class StepsScreensScreenshotTest {
     }
 
     @Test
+    @Config(qualifiers = "+night")
+    fun settingsGoalSelectionDark() {
+        runBlocking {
+            store.clearAll()
+            store.setGoal(10000)
+        }
+        composeRule.waitForIdle()
+        Thread.sleep(300)
+        composeRule.onNodeWithContentDescription("Settings").performClick()
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("evidence/settings-goal-10k-dark.png")
+    }
+
+    @Test
     fun resetTodayRequiresConfirmationAndPreservesHistory() {
         runBlocking {
             store.clearAll()
