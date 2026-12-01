@@ -68,7 +68,15 @@ class StepCounterService : android.app.Service(), SensorEventListener {
             return
         }
         ensureStepChannel(this)
-        startInForeground()
+        try {
+            startInForeground()
+        } catch (error: IllegalStateException) {
+            // ForegroundServiceStartNotAllowedException (e.g. a sticky restart while
+            // the app is battery-restricted): stop quietly, the next app open retries.
+            Log.w("LightSteps", "Foreground start not allowed; stopping", error)
+            stopSelf()
+            return
+        }
         sensorManager = getSystemService(SensorManager::class.java)
         stepCounter = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
         if (stepCounter == null) {
@@ -123,7 +131,7 @@ class StepCounterService : android.app.Service(), SensorEventListener {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = Notification.Builder(this, CHANNEL_STEPS)
-            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setSmallIcon(R.drawable.ic_stat_steps)
             .setContentTitle("light steps")
             .setContentText("counting steps")
             .setContentIntent(intent)
@@ -185,6 +193,11 @@ fun hasActivityRecognition(context: Context): Boolean =
 
 fun startStepService(context: Context) {
     if (hasActivityRecognition(context) && hasStepCounterSensor(context)) {
-        ContextCompat.startForegroundService(context, Intent(context, StepCounterService::class.java))
+        try {
+            ContextCompat.startForegroundService(context, Intent(context, StepCounterService::class.java))
+        } catch (error: IllegalStateException) {
+            // Background-start restrictions (e.g. battery "Restricted"): the next app open retries.
+            Log.w("LightSteps", "Could not start the step service", error)
+        }
     }
 }

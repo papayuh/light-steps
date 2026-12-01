@@ -18,7 +18,18 @@ data class StepCounterState(
     val lastSampleElapsedMillis: Long? = null,
     /** SystemClock.elapsedRealtime() when the last accepted sample was delivered. */
     val lastDeliveredElapsedMillis: Long? = null,
+    /** Consecutive fresh samples whose counter was below the high-water mark. */
+    val counterDecreaseStreak: Int = 0,
+    /** Event time and counter of the newest sample in the current streak. */
+    val lastDecreasedElapsedMillis: Long? = null,
+    val lastDecreasedSensorValue: Long? = null,
 )
+
+/**
+ * This many consecutive fresh (newer event time) samples below the high-water
+ * mark mean the counter itself restarted (sensor hub restart), not a late callback.
+ */
+internal const val COUNTER_RESTART_STREAK = 3
 
 /** [deliveredElapsedMillis] is SystemClock.elapsedRealtime() at callback time; null when unknown. */
 data class StepSample(
@@ -26,6 +37,11 @@ data class StepSample(
     val day: LocalDate,
     val elapsedMillis: Long,
     val deliveredElapsedMillis: Long? = null,
+    /**
+     * The caller proved a real reboot independently of the uptime clocks:
+     * BOOT_COUNT changed and the boot wall-time (wall - elapsed) moved.
+     */
+    val rebootProven: Boolean = false,
 )
 
 data class StepFoldResult(
@@ -55,28 +71,49 @@ fun foldSample(prev: StepCounterState, sample: StepSample): StepFoldResult {
     // delivery. A stale callback cannot fake this. Stores written before the
     // delivery time was kept fall back to the last event time (never later).
     val deliveryFloor = prev.lastDeliveredElapsedMillis ?: lastTime
-    val clockRestarted = sample.deliveredElapsedMillis != null && deliveryFloor != null &&
-        sample.deliveredElapsedMillis < deliveryFloor
+    // A reboot first seen after the old uptime (phone carried locked past it)
+    // does not rewind the delivery clock; the caller's boot wall-time proof does.
+    val clockRestarted = sample.rebootProven || (sample.deliveredElapsedMillis != null && deliveryFloor != null &&
+        sample.deliveredElapsedMillis < deliveryFloor)
     if (!clockRestarted && lastTime != null && sample.elapsedMillis <= lastTime) {
         return reject("stale_timestamp")
     }
     // A BOOT_COUNT change alone (e.g. a runtime restart) is not proof the counter
     // reset; trust it only when the counter actually went down.
-    // ponytail: a real reboot first delivered after the old uptime with a counter
-    // above the old value reads as same-boot and undercounts by the old value.
-    // Boot wall-time (wall - elapsed) would catch it if that ever shows up.
     val rebooted = clockRestarted || (prev.sensorResetPending && sample.sensorSteps < prev.lastSensorValue)
+    var counterRestarted = false
     if (prev.hasBaseline && !rebooted && sample.sensorSteps < prev.lastSensorValue) {
         // A late callback is not proof of a reboot. Keep the high-water mark so
         // neither it nor a subsequent replay can re-add the lifetime counter.
-        return reject("counter_decreased_without_reboot")
+        // But a run of fresh lower samples is the counter restarting on its own:
+        // re-baseline (crediting nothing) instead of rejecting until it catches up.
+        // Only a counter that keeps climbing from its new low at newer event times
+        // counts: a repeated value (e.g. a 0 re-sent on each registration) or a
+        // replay never builds the streak.
+        val lastLowTime = prev.lastDecreasedElapsedMillis
+        val lastLowValue = prev.lastDecreasedSensorValue
+        val streak = when {
+            prev.counterDecreaseStreak == 0 || lastLowTime == null || lastLowValue == null -> 1
+            sample.sensorSteps < lastLowValue -> 1
+            sample.elapsedMillis > lastLowTime && sample.sensorSteps > lastLowValue -> prev.counterDecreaseStreak + 1
+            else -> return reject("counter_decreased_without_reboot")
+        }
+        if (streak < COUNTER_RESTART_STREAK) {
+            val state = prev.copy(
+                counterDecreaseStreak = streak,
+                lastDecreasedElapsedMillis = sample.elapsedMillis,
+                lastDecreasedSensorValue = sample.sensorSteps,
+            )
+            return StepFoldResult(state, 0L, false, "counter_decreased_without_reboot")
+        }
+        counterRestarted = true
     }
 
     val dayChanged = prev.currentDay != null && prev.currentDay != sample.day
     val previousTotal = if (dayChanged) 0L else prev.currentDaySteps
     // Old installations have no event timestamp: migrate by baselining once,
     // not by trusting an unbounded delta from the old fold state.
-    val baselineOnly = !prev.hasBaseline || lastTime == null
+    val baselineOnly = !prev.hasBaseline || lastTime == null || counterRestarted
     val delta = when {
         baselineOnly -> 0L
         rebooted -> sample.sensorSteps
@@ -98,6 +135,14 @@ fun foldSample(prev: StepCounterState, sample: StepSample): StepFoldResult {
         currentDay = sample.day,
         currentDaySteps = previousTotal + added,
         sensorResetPending = false,
+        counterDecreaseStreak = 0,
+        lastDecreasedElapsedMillis = null,
+        lastDecreasedSensorValue = null,
     )
-    return StepFoldResult(state, added, dayChanged, if (implausible) "implausible_delta" else null)
+    val note = when {
+        implausible -> "implausible_delta"
+        counterRestarted -> "counter_restart_rebaselined"
+        else -> null
+    }
+    return StepFoldResult(state, added, dayChanged, note)
 }

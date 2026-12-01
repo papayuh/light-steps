@@ -5,4 +5,5 @@
     <color name="steps_widget_ink_soft">#665C54</color>
     <color name="steps_widget_track">#EBDBB2</color>
     <color name="steps_widget_accent">#427B58</color>
+    <color name="ic_launcher_background">#363231</color>
 </resources>

@@ -5,6 +5,7 @@ import android.provider.Settings
 import android.os.SystemClock
 import android.util.Log
 import androidx.datastore.core.DataMigration
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -33,11 +34,16 @@ import java.time.format.DateTimeParseException
 
 private val Context.stepsDataStore by preferencesDataStore(
     name = "steps",
+    // An unreadable file would otherwise fail every write forever; start over instead.
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
     produceMigrations = { listOf(StepStore.poisonedHistoryCleanup) },
 )
 
 const val DEFAULT_GOAL = 8000
-private const val DAYS_KEPT = 365L
+private const val DAYS_KEPT = 366
+
+/** Allowance for clock-sync jitter when comparing boot wall-times. */
+private const val BOOT_EPOCH_TOLERANCE_MS = 2 * 60_000L
 
 /** No human walks this far in a day; a larger stored total is corrupt, not data. */
 internal const val MAX_PLAUSIBLE_DAY_STEPS = 100_000L
@@ -167,7 +173,18 @@ class StepStore private constructor(
                 // Unknown (-1) is not a boot identity and must never trigger a reset.
                 val rebooted = bootCountChanged(store[Keys.BootCount], reading.boot)
                 val prev = store.toState().copy(sensorResetPending = rebooted)
-                val sample = StepSample(reading.steps, reading.day, reading.elapsedMillis, reading.deliveredElapsedMillis)
+                // Boot wall-time: constant within one boot, whatever the uptime.
+                val bootEpoch = reading.wallMillis?.let { it - reading.elapsedMillis }
+                val lastBootEpoch = store[Keys.BootEpochMillis]
+                // A real reboot moves boot wall-time forward by at least the old uptime.
+                // BOOT_COUNT also changes on a runtime restart, where the counter keeps
+                // running: a clock correction then must not pass as a reboot.
+                val lastUptime = store[Keys.LastDeliveredElapsedMillis]
+                val rebootProven = rebooted && bootEpoch != null && lastBootEpoch != null && lastUptime != null &&
+                    (bootEpoch - lastBootEpoch).let { it > BOOT_EPOCH_TOLERANCE_MS && it >= lastUptime - BOOT_EPOCH_TOLERANCE_MS }
+                val sample = StepSample(
+                    reading.steps, reading.day, reading.elapsedMillis, reading.deliveredElapsedMillis, rebootProven,
+                )
                 val result = foldSample(prev, sample)
                 result.rejection?.let { reason ->
                     Log.w("LightSteps", "Rejected step sample: $reason counter=${reading.steps} last=${prev.lastSensorValue} " +
@@ -175,7 +192,13 @@ class StepStore private constructor(
                         "nowMs=${reading.deliveredElapsedMillis} boot=${reading.boot} bootChanged=$rebooted")
                 }
                 if (result.state == prev) continue
+                store[Keys.CounterDecreaseStreak] = result.state.counterDecreaseStreak
+                store.setOrRemove(Keys.LastDecreasedElapsedMillis, result.state.lastDecreasedElapsedMillis)
+                store.setOrRemove(Keys.LastDecreasedSensorValue, result.state.lastDecreasedSensorValue)
+                // A rejected sample changes nothing but the streak.
+                if (result.rejection == "counter_decreased_without_reboot") continue
                 reading.boot?.let { store[Keys.BootCount] = it }
+                bootEpoch?.let { store[Keys.BootEpochMillis] = it }
                 val day = result.state.currentDay ?: reading.day
                 val dayKey = longPreferencesKey(dayKey(day))
                 // Entering a day (forward, or back after a clock/zone change) adds to
@@ -229,13 +252,16 @@ class StepStore private constructor(
         dataStore.edit { it.clear() }
     }
 
+    /**
+     * Keeps the newest [DAYS_KEPT] recorded days. Deliberately by count, not by
+     * distance from today: one batch under a wrong clock must not erase history.
+     */
     private fun pruneOldDays(store: MutablePreferences) {
-        val cutoff = clockToday().minusDays(DAYS_KEPT)
-        val stale = store.asMap().keys.filter { key ->
-            key.name.startsWith(PREFIX_DAY) &&
-                parseDay(key.name.removePrefix(PREFIX_DAY))?.isBefore(cutoff) == true
+        val dated = store.asMap().keys.mapNotNull { key ->
+            if (!key.name.startsWith(PREFIX_DAY)) return@mapNotNull null
+            parseDay(key.name.removePrefix(PREFIX_DAY))?.let { it to key }
         }
-        stale.forEach { store.remove(it) }
+        dated.sortedByDescending { it.first }.drop(DAYS_KEPT).forEach { store.remove(it.second) }
     }
 
     private fun Preferences.toState() = StepCounterState(
@@ -245,7 +271,14 @@ class StepStore private constructor(
         currentDaySteps = this[Keys.CurrentDaySteps] ?: 0L,
         lastSampleElapsedMillis = this[Keys.LastSampleElapsedMillis],
         lastDeliveredElapsedMillis = this[Keys.LastDeliveredElapsedMillis],
+        counterDecreaseStreak = this[Keys.CounterDecreaseStreak] ?: 0,
+        lastDecreasedElapsedMillis = this[Keys.LastDecreasedElapsedMillis],
+        lastDecreasedSensorValue = this[Keys.LastDecreasedSensorValue],
     )
+
+    private fun MutablePreferences.setOrRemove(key: Preferences.Key<Long>, value: Long?) {
+        if (value == null) remove(key) else this[key] = value
+    }
 
     private object Keys {
         val Goal = intPreferencesKey("goal")
@@ -257,6 +290,10 @@ class StepStore private constructor(
         val LastSampleElapsedMillis = longPreferencesKey("last_sample_elapsed_ms")
         val LastDeliveredElapsedMillis = longPreferencesKey("last_delivered_elapsed_ms")
         val LastSampleWallMillis = longPreferencesKey("last_sample_wall_ms")
+        val BootEpochMillis = longPreferencesKey("boot_epoch_ms")
+        val CounterDecreaseStreak = intPreferencesKey("counter_decrease_streak")
+        val LastDecreasedElapsedMillis = longPreferencesKey("last_decreased_elapsed_ms")
+        val LastDecreasedSensorValue = longPreferencesKey("last_decreased_sensor_value")
         val PoisonCleaned = booleanPreferencesKey("poison_cleaned_v1")
     }
 

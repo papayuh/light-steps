@@ -3,21 +3,16 @@ package com.diego.stepsapp
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,9 +36,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import java.util.Locale
 
-private val GOAL_CHOICES = listOf(4000, 6000, 8000, 10000, 12000)
+/** Largest goal the field accepts; matches the largest day total the store treats as real. */
+internal const val MAX_GOAL = 100_000
 
 @Composable
 internal fun SettingsScreen(
@@ -78,15 +84,7 @@ internal fun SettingsScreen(
             Text("settings", style = WordmarkStyle.copy(fontSize = 40.sp, lineHeight = 48.sp), color = MaterialTheme.colorScheme.onBackground)
         }
         SettingsSection(title = "daily goal") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GOAL_CHOICES.forEach { choice ->
-                    TextChip(
-                        label = "%,d".format(Locale.ENGLISH, choice),
-                        selected = goal == choice,
-                        onClick = { onGoalChange(choice) },
-                    )
-                }
-            }
+            GoalField(goal = goal, onGoalChange = onGoalChange)
         }
         SettingsSection(title = "correct today's count") {
             Text(
@@ -123,14 +121,6 @@ internal fun SettingsScreen(
             }
             resetMessage?.let { Text(it, style = StepsType.Meta, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        SettingsSection(title = "about") {
-            Text(
-                text = "light steps counts with the phone's step-counter sensor. " +
-                    "everything stays on this phone: no internet, no account, no location.",
-                style = StepsType.Body,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
     }
 }
 
@@ -142,24 +132,38 @@ private fun SettingsSection(title: String, content: @Composable () -> Unit) {
     }
 }
 
+/** Any whole number of steps; saved as soon as it is a valid goal. */
 @Composable
-private fun TextChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun GoalField(goal: Int, onGoalChange: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .defaultMinSize(minHeight = 48.dp)
-            .semantics { this.selected = selected }
-            .clickable(role = Role.RadioButton, onClick = onClick),
-    ) {
-        Text(
-            text = label,
-            style = StepsType.Meta,
-            color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+    val focus = LocalFocusManager.current
+    var text by rememberSaveable { mutableStateOf(goal.toString()) }
+    val valid = text.toIntOrNull()?.let { it in 1..MAX_GOAL } == true
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        BasicTextField(
+            value = text,
+            onValueChange = { input ->
+                // Digits only, so pasted text, minus signs and separators cannot get in.
+                val digits = input.filter { it in '0'..'9' }.take(MAX_GOAL.toString().length)
+                text = digits
+                digits.toIntOrNull()?.takeIf { it in 1..MAX_GOAL }?.let(onGoalChange)
+            },
+            singleLine = true,
+            textStyle = StepsType.Title.copy(color = colors.onBackground),
+            cursorBrush = SolidColor(colors.primary),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
             modifier = Modifier
-                .background(if (selected) colors.primary else colors.background, RoundedCornerShape(4.dp))
-                .border(1.dp, if (selected) colors.primary else colors.outline, RoundedCornerShape(4.dp))
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .width(132.dp)
+                .semantics { contentDescription = "daily goal in steps" }
+                .border(1.dp, if (valid) colors.outline else colors.tertiary, RoundedCornerShape(4.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = if (valid) "steps a day" else "enter 1 to ${"%,d".format(Locale.ENGLISH, MAX_GOAL)}",
+            style = StepsType.Meta,
+            color = if (valid) colors.onSurfaceVariant else colors.tertiary,
         )
     }
 }

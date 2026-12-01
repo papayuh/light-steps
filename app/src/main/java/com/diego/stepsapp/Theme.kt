@@ -8,6 +8,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
@@ -24,6 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -139,32 +142,49 @@ fun WordmarkTabs(
     modifier: Modifier = Modifier,
 ) {
     val baseColor = LocalContentColor.current
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        words.forEachIndexed { index, word ->
-            val interactionSource = remember { MutableInteractionSource() }
-            val pressed by interactionSource.collectIsPressedAsState()
-            val scale by animateFloatAsState(if (pressed) 0.94f else 1f, tween(90), label = "wordmarkPress")
-            val color by animateColorAsState(
-                if (index == activeIndex) baseColor else baseColor.copy(alpha = INACTIVE_ALPHA),
-                tween(180),
-                label = "wordmarkAlpha",
-            )
-            Text(
-                text = word,
-                style = WordmarkStyle,
-                color = color,
-                modifier = Modifier
-                    .defaultMinSize(minHeight = MIN_TOUCH_TARGET)
-                    .graphicsLayer { scaleX = scale; scaleY = scale }
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                    ) { if (index != activeIndex) onSelect(index) }
-                    .padding(vertical = 4.dp),
-            )
+    BoxWithConstraints(modifier) {
+        val gap = 16.dp
+        val measurer = rememberTextMeasurer()
+        val gapPx = with(LocalDensity.current) { gap.toPx() }
+        // Narrow screens and large fonts: shrink the words to one line, never wrap mid-word.
+        val fit = remember(words, constraints.maxWidth, gapPx, measurer) {
+            val natural = words.sumOf { measurer.measure(it, WordmarkStyle, maxLines = 1).size.width } +
+                gapPx * (words.size - 1)
+            if (constraints.hasBoundedWidth && natural > constraints.maxWidth) constraints.maxWidth / natural * 0.98f else 1f
+        }
+        val style = if (fit == 1f) WordmarkStyle else WordmarkStyle.copy(
+            fontSize = WordmarkStyle.fontSize * fit,
+            lineHeight = WordmarkStyle.lineHeight * fit,
+            letterSpacing = WordmarkStyle.letterSpacing * fit,
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(gap * fit),
+        ) {
+            words.forEachIndexed { index, word ->
+                val interactionSource = remember { MutableInteractionSource() }
+                val pressed by interactionSource.collectIsPressedAsState()
+                val scale by animateFloatAsState(if (pressed) 0.94f else 1f, tween(90), label = "wordmarkPress")
+                val color by animateColorAsState(
+                    if (index == activeIndex) baseColor else baseColor.copy(alpha = INACTIVE_ALPHA),
+                    tween(180),
+                    label = "wordmarkAlpha",
+                )
+                Text(
+                    text = word,
+                    style = style,
+                    maxLines = 1,
+                    softWrap = false,
+                    color = color,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = MIN_TOUCH_TARGET)
+                        .graphicsLayer { scaleX = scale; scaleY = scale }
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                        ) { if (index != activeIndex) onSelect(index) }
+                        .padding(vertical = 4.dp),
+                )
+            }
         }
     }
 }
