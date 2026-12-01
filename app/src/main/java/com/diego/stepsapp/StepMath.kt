@@ -1,0 +1,103 @@
+package com.diego.stepsapp
+
+import java.time.LocalDate
+
+/**
+ * Persisted high-water mark. A counter reset is trusted only on proof of a real
+ * reboot: elapsed realtime went backwards, or BOOT_COUNT changed and the counter
+ * went down with it.
+ */
+data class StepCounterState(
+    val hasBaseline: Boolean = false,
+    val lastSensorValue: Long = 0L,
+    val currentDay: LocalDate? = null,
+    val currentDaySteps: Long = 0L,
+    /** BOOT_COUNT changed since the last accepted sample. A hint, not proof. */
+    val sensorResetPending: Boolean = false,
+    /** SensorEvent.timestamp, converted from nanoseconds to elapsed-realtime milliseconds. */
+    val lastSampleElapsedMillis: Long? = null,
+    /** SystemClock.elapsedRealtime() when the last accepted sample was delivered. */
+    val lastDeliveredElapsedMillis: Long? = null,
+)
+
+/** [deliveredElapsedMillis] is SystemClock.elapsedRealtime() at callback time; null when unknown. */
+data class StepSample(
+    val sensorSteps: Long,
+    val day: LocalDate,
+    val elapsedMillis: Long,
+    val deliveredElapsedMillis: Long? = null,
+)
+
+data class StepFoldResult(
+    val state: StepCounterState,
+    val added: Long,
+    val dayChanged: Boolean,
+    /** Non-null means the caller must log the rejected delta and its context. */
+    val rejection: String? = null,
+)
+
+/** Missing/negative BOOT_COUNT values, including legacy stored -1, are not identities. */
+internal fun bootCountChanged(previous: Int?, current: Int?): Boolean =
+    previous != null && current != null && previous >= 0 && current >= 0 && previous != current
+
+// 300 steps/minute plus a small timestamp/counter quantization allowance.
+// Deliberately above a sustained human walking/running cadence.
+internal fun maximumPlausibleSteps(elapsedMillis: Long): Long =
+    (elapsedMillis.coerceIn(0L, 365L * 24 * 60 * 60 * 1000) / 1000L) * 5L + 20L
+
+fun foldSample(prev: StepCounterState, sample: StepSample): StepFoldResult {
+    fun reject(reason: String) = StepFoldResult(prev, 0L, false, reason)
+    if (sample.sensorSteps < 0L || sample.elapsedMillis < 0L) return reject("invalid_sample")
+
+    val lastTime = prev.lastSampleElapsedMillis
+    // Elapsed realtime restarts only on a real reboot, and deliveries are folded
+    // in callback order, so within one boot "now" never precedes the previous
+    // delivery. A stale callback cannot fake this. Stores written before the
+    // delivery time was kept fall back to the last event time (never later).
+    val deliveryFloor = prev.lastDeliveredElapsedMillis ?: lastTime
+    val clockRestarted = sample.deliveredElapsedMillis != null && deliveryFloor != null &&
+        sample.deliveredElapsedMillis < deliveryFloor
+    if (!clockRestarted && lastTime != null && sample.elapsedMillis <= lastTime) {
+        return reject("stale_timestamp")
+    }
+    // A BOOT_COUNT change alone (e.g. a runtime restart) is not proof the counter
+    // reset; trust it only when the counter actually went down.
+    // ponytail: a real reboot first delivered after the old uptime with a counter
+    // above the old value reads as same-boot and undercounts by the old value.
+    // Boot wall-time (wall - elapsed) would catch it if that ever shows up.
+    val rebooted = clockRestarted || (prev.sensorResetPending && sample.sensorSteps < prev.lastSensorValue)
+    if (prev.hasBaseline && !rebooted && sample.sensorSteps < prev.lastSensorValue) {
+        // A late callback is not proof of a reboot. Keep the high-water mark so
+        // neither it nor a subsequent replay can re-add the lifetime counter.
+        return reject("counter_decreased_without_reboot")
+    }
+
+    val dayChanged = prev.currentDay != null && prev.currentDay != sample.day
+    val previousTotal = if (dayChanged) 0L else prev.currentDaySteps
+    // Old installations have no event timestamp: migrate by baselining once,
+    // not by trusting an unbounded delta from the old fold state.
+    val baselineOnly = !prev.hasBaseline || lastTime == null
+    val delta = when {
+        baselineOnly -> 0L
+        rebooted -> sample.sensorSteps
+        else -> sample.sensorSteps - prev.lastSensorValue
+    }
+    // Only a proven clock restart may spend the whole time since boot. Anything
+    // else is bounded by the time since the last sample, so a false reboot can
+    // never credit a lifetime counter.
+    val window = if (clockRestarted) sample.elapsedMillis else sample.elapsedMillis - (lastTime ?: sample.elapsedMillis)
+    val implausible = delta > maximumPlausibleSteps(window)
+    val added = if (implausible) 0L else delta
+    // Advance the baseline even after a spike; otherwise every following event
+    // would retry the same bad delta. The existing day total is preserved.
+    val state = prev.copy(
+        hasBaseline = true,
+        lastSensorValue = sample.sensorSteps,
+        lastSampleElapsedMillis = sample.elapsedMillis,
+        lastDeliveredElapsedMillis = sample.deliveredElapsedMillis ?: prev.lastDeliveredElapsedMillis,
+        currentDay = sample.day,
+        currentDaySteps = previousTotal + added,
+        sensorResetPending = false,
+    )
+    return StepFoldResult(state, added, dayChanged, if (implausible) "implausible_delta" else null)
+}

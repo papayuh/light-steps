@@ -1,0 +1,16 @@
+Light Steps counts your steps with the phone's built-in step-counter sensor.
+
+It shows:
+<ul>
+<li>today's steps and progress toward a daily goal</li>
+<li>week and month history with a daily average, best day and days at goal</li>
+<li>a home screen widget with today's count</li>
+</ul>
+
+It needs one runtime permission, physical activity, to read the step sensor. It has no internet permission, no location, no account, no ads and no tracking. Step history stays on the phone and app backup is turned off.
+
+Counting runs in a foreground service with a quiet notification, because Android only keeps the step sensor counting while an app is listening. The sensor batches readings for up to 15 minutes, so the app does not wake the phone on every step.
+
+It does not need Google Play services. It was built for a Pixel on GrapheneOS.
+
+Limits: steps taken before the phone is first unlocked after a reboot may not be counted. The phone needs a hardware step-counter sensor.

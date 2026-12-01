@@ -1,0 +1,83 @@
+# light steps
+
+a step counter for android with one permission and no bloat.
+
+- one runtime permission: physical activity, so it can read the phone's step-counter sensor. nothing else is requested at runtime.
+- no internet permission. step counts never leave the phone. no account, no google play services.
+- about 2,000 lines of kotlin (1,994 app, 907 test) and 6 libraries, all androidx: activity-compose, compose foundation, material3, compose ui, core-ktx, datastore.
+
+built for a pixel on grapheneos.
+
+<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1-today-seeded.png" width="200"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2-week-seeded.png" width="200"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3-month-seeded.png" width="200">
+
+## what it does
+
+- today: steps so far, when the sensor last reported, progress toward a daily goal.
+- history: week and month pages with daily average, best day, total and days at goal.
+- settings: pick a daily goal (4,000 to 12,000), or reset today's count to 0.
+- a home screen widget with today's steps and the goal bar.
+
+## build
+
+needs jdk 17 or newer and the android sdk (platform 35). the gradle wrapper downloads gradle.
+
+```
+./gradlew assembleRelease
+```
+
+the apk lands in `app/build/outputs/apk/release/app-release.apk`.
+
+release builds are signed with the debug key at `~/.android/debug.keystore`, so a new build installs over the old one without wiping step history. if that file does not exist, make it:
+
+```
+keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android \
+  -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -validity 10000
+```
+
+run the tests (plain jvm, no emulator or phone needed):
+
+```
+./gradlew testDebugUnitTest
+```
+
+the screenshot tests write png files to `app/evidence/`.
+
+## install on grapheneos
+
+from the release page:
+
+1. open https://github.com/papayuh/light-steps/releases on the phone and download the `.apk` from the newest release.
+2. open it. allow your browser or file manager to install unknown apps when asked.
+3. open light steps and allow physical activity.
+4. to update, download the newer apk and install it over the old one. step history stays.
+
+with obtainium (updates itself):
+
+1. install obtainium.
+2. tap add app and paste `https://github.com/papayuh/light-steps`.
+3. tap install. obtainium checks the release page for new versions.
+
+an apk signed with a different key will not install over an existing copy. uninstalling first deletes the step history.
+
+## permissions
+
+| permission | why |
+|---|---|
+| physical activity (`ACTIVITY_RECOGNITION`) | the only runtime permission. needed to read the step-counter sensor. |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_HEALTH` | android only keeps the step sensor counting while an app listens to it. a foreground service with a quiet notification keeps the listener alive. |
+| `RECEIVE_BOOT_COMPLETED` | restarts counting after a reboot or an app update. |
+
+no internet, no location, no notifications permission, no analytics. app backup is turned off.
+
+the sensor batches readings for up to 15 minutes, so the app does not wake the phone on every step. opening the app asks the sensor for its pending readings.
+
+## known limits
+
+- the phone needs a hardware step-counter sensor. without one the today screen says counting is unavailable.
+- counting starts after the first unlock following a reboot. the app does not run before unlock, so steps taken in that window may be missed.
+- after midnight, the widget resets at the phone's next wake, not exactly at midnight.
+- no launcher icon yet. android shows its default icon.
+
+## licence
+
+mit, see `LICENSE`. the selawik font is under the sil open font licence, see `SELAWIK_OFL_LICENSE.txt`.

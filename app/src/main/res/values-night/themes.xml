@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.StepsApp" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">@color/steps_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorAccent">#8EC07C</item>
+    </style>
+</resources>

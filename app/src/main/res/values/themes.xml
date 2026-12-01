@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.StepsApp" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <!-- Same colour as the Compose background, so launch and loading never flash white. -->
+        <item name="android:windowBackground">@color/steps_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorAccent">#427B58</item>
+    </style>
+</resources>

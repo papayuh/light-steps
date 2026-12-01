@@ -1,0 +1,1 @@
+Step counter that uses the phone's own sensor. Everything stays on the phone.

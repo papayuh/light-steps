@@ -1,0 +1,8 @@
+<resources>
+    <!-- LightTokens (Theme.kt), dark theme: CharcoalSoft, PaperStrong, PaperSoft, GrayMuted, AquaBright -->
+    <color name="steps_bg">#32302F</color>
+    <color name="steps_widget_ink">#EBDBB2</color>
+    <color name="steps_widget_ink_soft">#BDAE93</color>
+    <color name="steps_widget_track">#504945</color>
+    <color name="steps_widget_accent">#8EC07C</color>
+</resources>
