@@ -7,10 +7,12 @@ on:
   pull_request:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  # Pull requests and main: debug build and tests, no secrets.
   build:
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,35 +24,66 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # Tagged releases must be signed with the same key as the copy already on the phone,
-      # so they come from the SIGNING_KEYSTORE_BASE64 secret (base64 of debug.keystore).
-      # Other builds get a throwaway key.
-      - name: signing key
-        env:
-          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+      # The debug signing config is pinned to ~/.android/debug.keystore, so AGP does not create it.
+      - name: throwaway debug key
         run: |
           mkdir -p ~/.android
-          if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
-            echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
-          elif [ "${{ startsWith(github.ref, 'refs/tags/') }}" = "true" ]; then
-            echo "SIGNING_KEYSTORE_BASE64 secret is not set; refusing to release with a throwaway key" >&2
-            exit 1
-          else
-            keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android \
-              -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -validity 10000
-          fi
+          keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -validity 10000
 
-      - run: ./gradlew testDebugUnitTest assembleRelease
+      - run: ./gradlew testDebugUnitTest assembleDebug
 
-      - uses: actions/upload-artifact@v4
+  # Tag v*: release apk signed with the dedicated release key, attached to a GitHub release.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
         with:
-          name: light-steps-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          distribution: temurin
+          java-version: 17
 
-      - name: attach apk to release
-        if: startsWith(github.ref, 'refs/tags/')
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: release key
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
+            echo "RELEASE_KEYSTORE_BASE64 secret is not set" >&2
+            exit 1
+          fi
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
+          echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+
+      - name: build signed release apk
+        env:
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+        run: ./gradlew assembleRelease
+
+      - name: verify signature
+        run: |
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          "$apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk > "$RUNNER_TEMP/certs.txt"
+          grep 'certificate SHA-256 digest' "$RUNNER_TEMP/certs.txt"
+
+      - name: create release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/release/app-release.apk "light-steps-${GITHUB_REF_NAME}.apk"
-          gh release create "$GITHUB_REF_NAME" "light-steps-${GITHUB_REF_NAME}.apk" --title "$GITHUB_REF_NAME" --generate-notes
+          apk="light-steps-${GITHUB_REF_NAME#v}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          sha256sum "$apk" > "$apk.sha256"
+          cert="$(grep 'certificate SHA-256 digest' "$RUNNER_TEMP/certs.txt" | awk '{print toupper($NF)}' | sed 's/../&:/g; s/:$//')"
+          printf 'signing certificate sha-256: `%s`\n' "$cert" > notes.md
+          gh release create "$GITHUB_REF_NAME" "$apk" "$apk.sha256" --title "$GITHUB_REF_NAME" --notes-file notes.md --generate-notes
+
+      - name: remove release key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.p12"
