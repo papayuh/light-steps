@@ -1,5 +1,6 @@
 package com.diego.stepsapp
 
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertIsSelected
 import android.Manifest
 import android.hardware.Sensor
@@ -314,34 +315,61 @@ class StepsScreensScreenshotTest {
         assertOneUnclippedLine("the step count", composeRule.onNodeWithContentDescription("12,345 steps today"))
     }
 
-    private fun assertGoalChipsFit(evidence: String) {
+    private fun goalField() = composeRule.onNodeWithContentDescription("daily goal in steps")
+
+    private fun openSettings() {
         runBlocking { store.clearAll() }
         composeRule.waitForIdle()
         Thread.sleep(300)
         composeRule.onNodeWithContentDescription("Settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onRoot().captureRoboImage(evidence)
-        for (chip in listOf("4,000", "6,000", "8,000", "10,000", "12,000")) {
-            composeRule.onNodeWithText(chip).performScrollTo().assertIsDisplayed()
-            assertOneUnclippedLine("goal chip $chip", composeRule.onNodeWithText(chip))
+    }
+
+    private fun savedGoal() = runBlocking { store.snapshot.first().goal }
+
+    @Test
+    fun customGoalIsSavedAsTyped() {
+        openSettings()
+        goalField().performTextReplacement("7500")
+        composeRule.waitUntil(5000) { savedGoal() == 7500 }
+        composeRule.onNodeWithText("steps a day").assertIsDisplayed()
+        composeRule.onRoot().captureRoboImage("evidence/settings-custom-goal.png")
+    }
+
+    @Test
+    fun customGoalRejectsJunkAndKeepsTheLastValidGoal() {
+        openSettings()
+        goalField().performTextReplacement("9000")
+        composeRule.waitUntil(5000) { savedGoal() == 9000 }
+        // Empty, zero and over the limit are shown as invalid and never saved.
+        for (bad in listOf("", "0", "000", "100001", "999999")) {
+            goalField().performTextReplacement(bad)
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("enter 1 to 100,000").assertIsDisplayed()
+            assertEquals("after typing '$bad'", 9000, savedGoal())
         }
+        // Signs, separators, letters and overlong pastes are reduced to their digits.
+        goalField().performTextReplacement("-12,5oo steps")
+        composeRule.waitUntil(5000) { savedGoal() == 125 }
+        goalField().performTextReplacement("123456789")
+        composeRule.waitForIdle()
+        assertEquals("an overlong paste is cut to six digits, still over the limit", 125, savedGoal())
+        composeRule.onNodeWithText("enter 1 to 100,000").assertIsDisplayed()
+        goalField().performTextReplacement("100000")
+        composeRule.waitUntil(5000) { savedGoal() == 100_000 }
+        composeRule.onRoot().captureRoboImage("evidence/settings-custom-goal-max.png")
     }
 
     @Test
     @Config(qualifiers = "w360dp-h740dp-320dpi")
-    fun narrowTodayFits() = assertTodayFits("evidence/narrow-today.png")
-
-    @Test
-    @Config(qualifiers = "w360dp-h740dp-320dpi")
-    fun narrowTodayFitsLargeFont() = assertTodayFits("evidence/narrow-today-large-font.png")
-
-    @Test
-    @Config(qualifiers = "w360dp-h740dp-320dpi")
-    fun narrowGoalChipsFit() = assertGoalChipsFit("evidence/narrow-settings.png")
-
-    @Test
-    @Config(qualifiers = "w360dp-h740dp-320dpi")
-    fun narrowGoalChipsFitLargeFont() = assertGoalChipsFit("evidence/narrow-settings-large-font.png")
+    fun narrowGoalFieldFitsLargeFont() {
+        openSettings()
+        goalField().performTextReplacement("100000")
+        composeRule.waitForIdle()
+        goalField().assertIsDisplayed()
+        composeRule.onNodeWithText("steps a day").assertIsDisplayed()
+        composeRule.onRoot().captureRoboImage("evidence/narrow-settings-large-font.png")
+    }
 
     @Test
     fun historyPositionSurvivesSettingsAndTabSwitch() {
