@@ -59,7 +59,13 @@ with obtainium (updates itself):
 2. tap add app and paste `https://github.com/papayuh/light-steps`.
 3. tap install. obtainium checks the release page for new versions.
 
-release apks are signed with a dedicated release key. its certificate sha-256 fingerprint is in the notes of each release. check it before installing with `apksigner verify --print-certs light-steps-<version>.apk`, or with appverifier on the phone. each release also has a `.sha256` checksum file for the apk.
+release apks are signed with a dedicated release key. its certificate sha-256 fingerprint is:
+
+```
+86:D7:0B:D0:79:A2:B2:7B:A2:93:84:D7:5F:D4:E6:FA:D3:27:F9:F1:5C:EF:8A:F9:7F:DC:0D:D2:1F:98:6D:B9
+```
+
+it is also in the notes of each release. check it before installing with `apksigner verify --print-certs light-steps-<version>.apk`, or with appverifier on the phone. each release also has a `.sha256` checksum file for the apk.
 
 a development build (signed with a debug key) and a release build cannot be installed over each other. android refuses an apk signed with a different key, and uninstalling first deletes the step history.
 
