@@ -10,6 +10,8 @@ built for a pixel on grapheneos.
 
 <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1-today-seeded.png" width="200"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2-week-seeded.png" width="200"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3-month-seeded.png" width="200">
 
+the screenshots use demo data, not real step counts.
+
 ## what it does
 
 - today: steps so far, when the sensor last reported, progress toward a daily goal.
@@ -22,17 +24,17 @@ built for a pixel on grapheneos.
 needs jdk 17 or newer and the android sdk (platform 35). the gradle wrapper downloads gradle.
 
 ```
-./gradlew assembleRelease
+./gradlew assembleDebug
 ```
 
-the apk lands in `app/build/outputs/apk/release/app-release.apk`.
-
-release builds are signed with the debug key at `~/.android/debug.keystore`, so a new build installs over the old one without wiping step history. if that file does not exist, make it:
+the apk lands in `app/build/outputs/apk/debug/app-debug.apk`. it is signed with your own debug key at `~/.android/debug.keystore`, so no secret is needed. if that file does not exist, make it:
 
 ```
 keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android \
   -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -validity 10000
 ```
+
+`./gradlew assembleRelease` signs only with the release key, read from the `RELEASE_KEYSTORE_PATH`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD` environment variables. without them it fails. the release key is not in this repo.
 
 run the tests (plain jvm, no emulator or phone needed):
 
@@ -57,7 +59,9 @@ with obtainium (updates itself):
 2. tap add app and paste `https://github.com/papayuh/light-steps`.
 3. tap install. obtainium checks the release page for new versions.
 
-an apk signed with a different key will not install over an existing copy. uninstalling first deletes the step history.
+release apks are signed with a dedicated release key. its certificate sha-256 fingerprint is in the notes of each release. check it before installing with `apksigner verify --print-certs light-steps-<version>.apk`, or with appverifier on the phone. each release also has a `.sha256` checksum file for the apk.
+
+a development build (signed with a debug key) and a release build cannot be installed over each other. android refuses an apk signed with a different key, and uninstalling first deletes the step history.
 
 ## permissions
 
