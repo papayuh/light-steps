@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,6 +47,7 @@ import java.util.Locale
 
 private val GOAL_CHOICES = listOf(4000, 6000, 8000, 10000, 12000)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SettingsScreen(
     goal: Int,
@@ -78,7 +81,7 @@ internal fun SettingsScreen(
             Text("settings", style = WordmarkStyle.copy(fontSize = 40.sp, lineHeight = 48.sp), color = MaterialTheme.colorScheme.onBackground)
         }
         SettingsSection(title = "daily goal") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GOAL_CHOICES.forEach { choice ->
                     TextChip(
                         label = "%,d".format(Locale.ENGLISH, choice),
@@ -155,6 +158,8 @@ private fun TextChip(label: String, selected: Boolean, onClick: () -> Unit) {
         Text(
             text = label,
             style = StepsType.Meta,
+            maxLines = 1,
+            softWrap = false,
             color = if (selected) colors.onPrimary else colors.onSurfaceVariant,
             modifier = Modifier
                 .background(if (selected) colors.primary else colors.background, RoundedCornerShape(4.dp))

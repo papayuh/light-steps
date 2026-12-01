@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -66,12 +67,14 @@ class MainActivity : ComponentActivity() {
             LightAppsTheme {
                 val context = LocalContext.current
                 var granted by remember { mutableStateOf(hasActivityRecognition(context)) }
-                var denied by remember { mutableStateOf(false) }
+                var denied by rememberSaveable { mutableStateOf(false) }
                 val launcher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission(),
                 ) { ok ->
                     granted = ok
-                    denied = !ok
+                    // After a first "don't allow" the system will still ask again; only
+                    // send people to app settings once it won't.
+                    denied = !ok && !shouldShowRequestPermissionRationale(Manifest.permission.ACTIVITY_RECOGNITION)
                 }
 
                 // Granting in system Settings doesn't restart the process; re-read on return.
@@ -188,6 +191,8 @@ private fun StepsApp(store: StepStore, sensorPresent: Boolean) {
     LaunchedEffect(Unit) { enter.animateTo(1f, tween(240)) }
 
     BackHandler(enabled = !showSettings && selectedTab != 0) { selectedTab = 0 }
+    // History keeps its span and period across tab switches and a visit to settings.
+    val tabState = rememberSaveableStateHolder()
 
     AnimatedContent(
         targetState = showSettings,
@@ -204,7 +209,15 @@ private fun StepsApp(store: StepStore, sensorPresent: Boolean) {
         if (settings) {
             SettingsScreen(
                 goal = snapshot.goal,
-                onGoalChange = { goal -> scope.launch { store.setGoal(goal) } },
+                onGoalChange = { goal ->
+                    scope.launch {
+                        try {
+                            store.setGoal(goal)
+                        } catch (error: java.io.IOException) {
+                            android.util.Log.w("LightSteps", "Could not save the goal", error)
+                        }
+                    }
+                },
                 onResetToday = { store.resetToday() },
                 onClose = { showSettings = false },
             )
@@ -227,7 +240,7 @@ private fun StepsApp(store: StepStore, sensorPresent: Boolean) {
                     if (tab == 0) {
                         TodayScreen(snapshot = snapshot, sensorPresent = sensorPresent)
                     } else {
-                        HistoryScreen(snapshot = snapshot)
+                        tabState.SaveableStateProvider("history") { HistoryScreen(snapshot = snapshot) }
                     }
                 }
             }

@@ -39,6 +39,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -174,13 +176,24 @@ fun TodayScreen(snapshot: StepsSnapshot, sensorPresent: Boolean = true) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.weight(1f))
-        Text(
-            text = formatSteps(shown.value.roundToLong()),
-            style = StepsType.Hero.copy(fontSize = heroSize, lineHeight = heroSize * 1.08f),
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1,
-            modifier = Modifier.semantics { contentDescription = "${formatSteps(steps)} steps today" },
-        )
+        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            // A clipped number reads as a different, plausible number: shrink it to fit instead.
+            val measurer = rememberTextMeasurer()
+            val base = StepsType.Hero.copy(fontSize = heroSize, lineHeight = heroSize * 1.08f)
+            val final = formatSteps(steps)
+            val fit = remember(final, base, constraints.maxWidth, measurer) {
+                val natural = measurer.measure(final, base, maxLines = 1).size.width
+                if (natural > constraints.maxWidth) constraints.maxWidth.toFloat() / natural * 0.98f else 1f
+            }
+            Text(
+                text = formatSteps(shown.value.roundToLong()),
+                style = if (fit == 1f) base else base.copy(fontSize = base.fontSize * fit, lineHeight = base.lineHeight * fit),
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.semantics { contentDescription = "$final steps today" },
+            )
+        }
         Text(
             text = "steps today",
             style = StepsType.Label,
@@ -246,11 +259,13 @@ private fun GoalProgress(steps: Long, goal: Int) {
 
 // ---------------------------------------------------------------- history
 
+private val LocalDateSaver = Saver<LocalDate, Long>(save = { it.toEpochDay() }, restore = { LocalDate.ofEpochDay(it) })
+
 @Composable
 fun HistoryScreen(snapshot: StepsSnapshot, firstDayOfWeek: DayOfWeek = remember { systemFirstDayOfWeek() }) {
     var span by rememberSaveable { mutableStateOf(Span.Week) }
     // Switching week <-> month keeps you near the same dates.
-    var anchor by remember { mutableStateOf(snapshot.today) }
+    var anchor by rememberSaveable(stateSaver = LocalDateSaver) { mutableStateOf(snapshot.today) }
     val firstRecorded = snapshot.dayTotals.keys.minOrNull()
     Column(Modifier.fillMaxSize()) {
         Row(

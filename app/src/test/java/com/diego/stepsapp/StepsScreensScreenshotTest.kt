@@ -1,5 +1,6 @@
 package com.diego.stepsapp
 
+import androidx.compose.ui.test.assertIsSelected
 import android.Manifest
 import android.hardware.Sensor
 import android.hardware.SensorManager
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import androidx.test.core.app.ApplicationProvider.getApplicationContext
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.runBlocking
@@ -50,6 +52,7 @@ class StepsScreensScreenshotTest {
         .outerRule(TestRule { base, description ->
             val app = RuntimeEnvironment.getApplication()
             shadowOf(app).grantPermissions(Manifest.permission.ACTIVITY_RECOGNITION)
+            if (description.methodName.endsWith("LargeFont")) RuntimeEnvironment.setFontScale(1.5f)
             if (description.methodName != "todayNoSensor") {
                 shadowOf(app.getSystemService(SensorManager::class.java))
                     .addSensor(ShadowSensor.newInstance(Sensor.TYPE_STEP_COUNTER))
@@ -276,5 +279,92 @@ class StepsScreensScreenshotTest {
         composeRule.waitForIdle()
         Thread.sleep(300)
         composeRule.onRoot().captureRoboImage("evidence/permission-gate-dark.png")
+    }
+
+    // ------------------------------------------------ small screens and large fonts
+
+    private fun textLayout(node: androidx.compose.ui.test.SemanticsNodeInteraction): androidx.compose.ui.text.TextLayoutResult {
+        val out = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        node.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(out)
+        return out.first()
+    }
+
+    private fun assertOneUnclippedLine(what: String, node: androidx.compose.ui.test.SemanticsNodeInteraction) {
+        val layout = textLayout(node)
+        assertEquals("$what must stay on one line", 1, layout.lineCount)
+        // With softWrap off the paragraph is laid out unbounded; compare the ink to the box.
+        val inkWidth = layout.getLineRight(0) - layout.getLineLeft(0)
+        assertTrue("$what must not be clipped: $inkWidth px of text in ${layout.size.width} px", inkWidth <= layout.size.width + 1f)
+    }
+
+    private fun walk(steps: Long) = runBlocking {
+        store.clearAll()
+        store.applySensorSample(1_000, 3_600_000)
+        store.applySensorSample(1_000 + steps, 3 * 3_600_000)
+    }
+
+    private fun assertTodayFits(evidence: String) {
+        walk(12_345)
+        composeRule.waitForIdle()
+        Thread.sleep(300)
+        composeRule.mainClock.advanceTimeBy(2_000)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(evidence)
+        assertOneUnclippedLine("the history tab", composeRule.onNodeWithText("history"))
+        assertOneUnclippedLine("the step count", composeRule.onNodeWithContentDescription("12,345 steps today"))
+    }
+
+    private fun assertGoalChipsFit(evidence: String) {
+        runBlocking { store.clearAll() }
+        composeRule.waitForIdle()
+        Thread.sleep(300)
+        composeRule.onNodeWithContentDescription("Settings").performClick()
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(evidence)
+        for (chip in listOf("4,000", "6,000", "8,000", "10,000", "12,000")) {
+            composeRule.onNodeWithText(chip).performScrollTo().assertIsDisplayed()
+            assertOneUnclippedLine("goal chip $chip", composeRule.onNodeWithText(chip))
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-320dpi")
+    fun narrowTodayFits() = assertTodayFits("evidence/narrow-today.png")
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-320dpi")
+    fun narrowTodayFitsLargeFont() = assertTodayFits("evidence/narrow-today-large-font.png")
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-320dpi")
+    fun narrowGoalChipsFit() = assertGoalChipsFit("evidence/narrow-settings.png")
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-320dpi")
+    fun narrowGoalChipsFitLargeFont() = assertGoalChipsFit("evidence/narrow-settings-large-font.png")
+
+    @Test
+    fun historyPositionSurvivesSettingsAndTabSwitch() {
+        runBlocking {
+            store.clearAll()
+            store.seedDemoDataNow(days = 70)
+        }
+        composeRule.waitForIdle()
+        Thread.sleep(300)
+        composeRule.onNodeWithText("history").performClick()
+        composeRule.onNodeWithText("month").performClick()
+        composeRule.onNodeWithContentDescription("previous month").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("september").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Settings").performClick()
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("month").assertIsSelected()
+        composeRule.onNodeWithText("september").assertIsDisplayed()
+        composeRule.onNodeWithText("today").performClick()
+        composeRule.onNodeWithText("history").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("month").assertIsSelected()
+        composeRule.onNodeWithText("september").assertIsDisplayed()
     }
 }

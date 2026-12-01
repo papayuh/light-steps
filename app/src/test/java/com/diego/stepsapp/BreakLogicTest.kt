@@ -28,11 +28,13 @@ import java.time.ZonedDateTime
 import java.util.TimeZone
 
 /**
- * Adversarial tests. The "BUG" section is expected to be RED until the main
- * code is fixed; the "HELD UP" section documents attacks that did not break it.
+ * Adversarial tests. The "BUG" sections reproduced real defects (now fixed);
+ * the "HELD UP" section documents attacks that did not break it.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+// Same shadow set as StepCounterServiceTest: Robolectric shares one sandbox per SDK here,
+// and a different shadow set in it breaks that test's RecordingSensorManager cast.
+@Config(sdk = [35], shadows = [RecordingSensorManager::class])
 class BreakLogicTest {
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
     private fun reopen() = StepStore.forTest(context, CoroutineScope(Dispatchers.Unconfined))
