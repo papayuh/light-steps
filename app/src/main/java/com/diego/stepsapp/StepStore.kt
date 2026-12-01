@@ -42,10 +42,16 @@ private const val DAYS_KEPT = 365L
 /** No human walks this far in a day; a larger stored total is corrupt, not data. */
 internal const val MAX_PLAUSIBLE_DAY_STEPS = 100_000L
 
+/** The date the app treats as today. Test seam: screenshot tests pin it; the app never reassigns it. */
+internal var clockToday: () -> LocalDate = { LocalDate.now() }
+
+/** Wall clock for the demo seed. Test seam, pinned alongside [clockToday]. */
+internal var clockMillis: () -> Long = System::currentTimeMillis
+
 /** Day-total map for the UI, today included, ascending by date. */
 data class StepsSnapshot(
     val goal: Int = DEFAULT_GOAL,
-    val today: LocalDate = LocalDate.now(),
+    val today: LocalDate = clockToday(),
     val todaySteps: Long = 0L,
     val dayTotals: Map<LocalDate, Long> = emptyMap(),
     /** When the newest counted sample happened; makes a silent sensor visible. */
@@ -105,13 +111,14 @@ class StepStore private constructor(
             // Collected only while the UI is STARTED; idle midnight rollover
             // requires no background alarm or sensor event.
             while (true) {
+                // ponytail: midnight tick stays on the real clock; a pinned past date would spin the loop.
                 val today = LocalDate.now()
                 emit(today)
                 val midnight = today.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
                 delay((midnight - System.currentTimeMillis()).coerceAtLeast(1L))
             }
         }) { prefs, _ ->
-            val today = LocalDate.now()
+            val today = clockToday()
             val goal = prefs[Keys.Goal] ?: DEFAULT_GOAL
             val days = mutableMapOf<LocalDate, Long>()
             prefs.asMap().forEach { (key, value) ->
@@ -141,7 +148,7 @@ class StepStore private constructor(
     internal suspend fun applySensorSample(
         sensorSteps: Long,
         elapsedMillis: Long,
-        day: LocalDate = LocalDate.now(),
+        day: LocalDate = clockToday(),
         boot: Int? = readBootCount(),
         deliveredElapsedMillis: Long? = null,
         wallMillis: Long? = null,
@@ -188,7 +195,7 @@ class StepStore private constructor(
     }
 
     /** Clears only today. Pending pre-reset sensor events cannot restore the bad total. */
-    suspend fun resetToday(elapsedMillis: Long = SystemClock.elapsedRealtime(), day: LocalDate = LocalDate.now()) {
+    suspend fun resetToday(elapsedMillis: Long = SystemClock.elapsedRealtime(), day: LocalDate = clockToday()) {
         dataStore.edit { store ->
             store[longPreferencesKey(dayKey(day))] = 0L
             store[Keys.CurrentDay] = day.toString()
@@ -206,7 +213,7 @@ class StepStore private constructor(
 
     /** Test seam: deterministic demo history for the screenshot and store tests. */
     internal suspend fun seedDemoDataNow(days: Int = 14) {
-        val today = LocalDate.now()
+        val today = clockToday()
         dataStore.edit { store ->
             val pattern = longArrayOf(6120, 7440, 9310, 5230, 8010, 10250, 7480, 6890, 9420, 6150)
             for (i in days - 1 downTo 1) {
@@ -214,7 +221,7 @@ class StepStore private constructor(
             }
             store[longPreferencesKey(dayKey(today))] = 4830L
             store[Keys.Goal] = DEFAULT_GOAL
-            store[Keys.LastSampleWallMillis] = System.currentTimeMillis()
+            store[Keys.LastSampleWallMillis] = clockMillis()
         }
     }
 
@@ -223,7 +230,7 @@ class StepStore private constructor(
     }
 
     private fun pruneOldDays(store: MutablePreferences) {
-        val cutoff = LocalDate.now().minusDays(DAYS_KEPT)
+        val cutoff = clockToday().minusDays(DAYS_KEPT)
         val stale = store.asMap().keys.filter { key ->
             key.name.startsWith(PREFIX_DAY) &&
                 parseDay(key.name.removePrefix(PREFIX_DAY))?.isBefore(cutoff) == true

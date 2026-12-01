@@ -54,7 +54,18 @@ class StepsScreensScreenshotTest {
                 shadowOf(app.getSystemService(SensorManager::class.java))
                     .addSensor(ShadowSensor.newInstance(Sensor.TYPE_STEP_COUNTER))
             }
-            base
+            object : org.junit.runners.model.Statement() {
+                override fun evaluate() {
+                    // Late-month Saturday: week and month pages show full seeded history.
+                    val day = java.time.LocalDate.of(2026, 10, 24)
+                    clockToday = { day }
+                    clockMillis = { day.atTime(9, 41).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }
+                    try { base.evaluate() } finally {
+                        clockToday = { java.time.LocalDate.now() }
+                        clockMillis = System::currentTimeMillis
+                    }
+                }
+            }
         })
         .around(composeRule)
 
@@ -106,6 +117,20 @@ class StepsScreensScreenshotTest {
         composeRule.onNodeWithContentDescription("Settings").performClick()
         composeRule.waitForIdle()
         composeRule.onRoot().captureRoboImage("evidence/settings-goal-10k.png")
+    }
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun settingsGoalSelectionDark() {
+        runBlocking {
+            store.clearAll()
+            store.setGoal(10000)
+        }
+        composeRule.waitForIdle()
+        Thread.sleep(300)
+        composeRule.onNodeWithContentDescription("Settings").performClick()
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("evidence/settings-goal-10k-dark.png")
     }
 
     @Test

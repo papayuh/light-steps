@@ -6,7 +6,7 @@ a step counter for android with one permission and no bloat.
 - no internet permission. step counts never leave the phone. no account, no google play services.
 - about 2,000 lines of kotlin (1,994 app, 907 test) and 6 libraries, all androidx: activity-compose, compose foundation, material3, compose ui, core-ktx, datastore.
 
-built for a pixel on grapheneos.
+works on android. built and tested on a pixel running grapheneos.
 
 <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1-today-seeded.png" width="200"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2-week-seeded.png" width="200"> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3-month-seeded.png" width="200">
 
@@ -44,12 +44,14 @@ run the tests (plain jvm, no emulator or phone needed):
 
 the screenshot tests write png files to `app/evidence/`.
 
-## install on grapheneos
+## install (android / grapheneos)
+
+needs android 10 or newer. it has been run on a pixel with grapheneos and is untested elsewhere.
 
 from the release page:
 
 1. open https://github.com/papayuh/light-steps/releases on the phone and download the `.apk` from the newest release.
-2. open it. allow your browser or file manager to install unknown apps when asked.
+2. open it. allow your browser or file manager to install unknown apps when asked (on grapheneos and most phones this is a per-app toggle in settings).
 3. open light steps and allow physical activity.
 4. to update, download the newer apk and install it over the old one. step history stays.
 
