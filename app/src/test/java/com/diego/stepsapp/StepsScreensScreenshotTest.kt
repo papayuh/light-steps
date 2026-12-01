@@ -54,7 +54,13 @@ class StepsScreensScreenshotTest {
                 shadowOf(app.getSystemService(SensorManager::class.java))
                     .addSensor(ShadowSensor.newInstance(Sensor.TYPE_STEP_COUNTER))
             }
-            base
+            object : org.junit.runners.model.Statement() {
+                override fun evaluate() {
+                    // Late-month Saturday: week and month pages show full seeded history.
+                    clockToday = { java.time.LocalDate.of(2026, 10, 24) }
+                    try { base.evaluate() } finally { clockToday = { java.time.LocalDate.now() } }
+                }
+            }
         })
         .around(composeRule)
 
