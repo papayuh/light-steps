@@ -24,6 +24,13 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # The debug signing config is pinned to ~/.android/debug.keystore, so AGP does not create it.
+      - name: throwaway debug key
+        run: |
+          mkdir -p ~/.android
+          keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -validity 10000
+
       - run: ./gradlew testDebugUnitTest assembleDebug
 
   # Tag v*: release apk signed with the dedicated release key, attached to a GitHub release.
