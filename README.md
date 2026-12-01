@@ -16,7 +16,7 @@ the screenshots use demo data, not real step counts.
 
 - today: steps so far, when the sensor last reported, progress toward a daily goal.
 - history: week and month pages with daily average, best day, total and days at goal.
-- settings: pick a daily goal (4,000 to 12,000), or reset today's count to 0.
+- settings: set any daily goal, or reset today's count to 0.
 - a home screen widget with today's steps and the goal bar.
 
 ## build
