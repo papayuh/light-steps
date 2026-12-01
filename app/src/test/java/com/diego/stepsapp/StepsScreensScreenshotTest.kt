@@ -57,8 +57,13 @@ class StepsScreensScreenshotTest {
             object : org.junit.runners.model.Statement() {
                 override fun evaluate() {
                     // Late-month Saturday: week and month pages show full seeded history.
-                    clockToday = { java.time.LocalDate.of(2026, 10, 24) }
-                    try { base.evaluate() } finally { clockToday = { java.time.LocalDate.now() } }
+                    val day = java.time.LocalDate.of(2026, 10, 24)
+                    clockToday = { day }
+                    clockMillis = { day.atTime(9, 41).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }
+                    try { base.evaluate() } finally {
+                        clockToday = { java.time.LocalDate.now() }
+                        clockMillis = System::currentTimeMillis
+                    }
                 }
             }
         })

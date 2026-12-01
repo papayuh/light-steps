@@ -45,6 +45,9 @@ internal const val MAX_PLAUSIBLE_DAY_STEPS = 100_000L
 /** The date the app treats as today. Test seam: screenshot tests pin it; the app never reassigns it. */
 internal var clockToday: () -> LocalDate = { LocalDate.now() }
 
+/** Wall clock for the demo seed. Test seam, pinned alongside [clockToday]. */
+internal var clockMillis: () -> Long = System::currentTimeMillis
+
 /** Day-total map for the UI, today included, ascending by date. */
 data class StepsSnapshot(
     val goal: Int = DEFAULT_GOAL,
@@ -218,8 +221,7 @@ class StepStore private constructor(
             }
             store[longPreferencesKey(dayKey(today))] = 4830L
             store[Keys.Goal] = DEFAULT_GOAL
-            store[Keys.LastSampleWallMillis] = today.atTime(java.time.LocalTime.now())
-                .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            store[Keys.LastSampleWallMillis] = clockMillis()
         }
     }
 
