@@ -1,0 +1,12 @@
+<!-- Launcher monochrome (themed icon) layer, from art/light-steps-icon.svg. The 748-unit artboard maps to the
+     72dp an adaptive-icon mask shows, so the viewport is 1122 with a 187 inset. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1122"
+    android:viewportHeight="1122">
+    <group android:translateX="-66" android:translateY="47">
+        <path android:fillColor="#FFFFFF" android:pathData="M503 354 H563 V372 H578 V398 H590 V436 H603 V492 H590 V516 H577 V531 H562 V553 H548 V575 H535 V632 H549 V661 H562 V735 H551 V752 H539 V765 H489 V752 H478 V735 H466 V621 H453 V581 H441 V532 H429 V455 H441 V417 H453 V391 H466 V379 H478 V367 H503 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M738 220 H788 V232 H798 V240 H810 V249 H821 V281 H834 V353 H821 V405 H808 V435 H796 V459 H784 V494 H772 V581 H759 V608 H747 V625 H678 V607 H664 V532 H678 V510 H690 V489 H702 V435 H689 V407 H675 V376 H661 V309 H674 V282 H688 V256 H700 V244 H713 V232 H738 Z" />
+    </group>
+</vector>

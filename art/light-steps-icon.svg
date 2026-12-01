@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 748 748">
+  <title>Light Steps — Pixel Footsteps</title>
+  <desc>Two staggered pixel-art shoe footprints in cream and rust on a warm charcoal background.</desc>
+  <rect width="748" height="748" rx="130" fill="#363231"/>
+  <g transform="translate(-253 -140)">
+    <path fill="#F4DDAE" d="M503 354 H563 V372 H578 V398 H590 V436 H603 V492 H590 V516 H577 V531 H562 V553 H548 V575 H535 V632 H549 V661 H562 V735 H551 V752 H539 V765 H489 V752 H478 V735 H466 V621 H453 V581 H441 V532 H429 V455 H441 V417 H453 V391 H466 V379 H478 V367 H503 Z"/>
+    <path fill="#D76049" d="M738 220 H788 V232 H798 V240 H810 V249 H821 V281 H834 V353 H821 V405 H808 V435 H796 V459 H784 V494 H772 V581 H759 V608 H747 V625 H678 V607 H664 V532 H678 V510 H690 V489 H702 V435 H689 V407 H675 V376 H661 V309 H674 V282 H688 V256 H700 V244 H713 V232 H738 Z"/>
+  </g>
+</svg>
