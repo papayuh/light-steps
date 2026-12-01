@@ -240,7 +240,8 @@ private fun StepsApp(store: StepStore, sensorPresent: Boolean) {
                     if (tab == 0) {
                         TodayScreen(snapshot = snapshot, sensorPresent = sensorPresent)
                     } else {
-                        tabState.SaveableStateProvider("history") { HistoryScreen(snapshot = snapshot) }
+                        // Keyed on the date: a new day opens on the current period, not a stale page.
+                        tabState.SaveableStateProvider("history-${snapshot.today}") { HistoryScreen(snapshot = snapshot) }
                     }
                 }
             }

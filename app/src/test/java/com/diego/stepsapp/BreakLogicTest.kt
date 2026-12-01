@@ -129,6 +129,38 @@ class BreakLogicTest {
         )
     }
 
+    /** A value re-sent with fresh timestamps (e.g. a 0 on each registration) is not a restart. */
+    @Test fun ok_repeatedLowValueNeverRebaselines() {
+        val day = LocalDate.of(2026, 3, 3)
+        var s = foldSample(StepCounterState(), StepSample(50_000, day, 1 * hour, 1 * hour)).state
+        s = foldSample(s, StepSample(50_100, day, 2 * hour, 2 * hour)).state
+        for (i in 1..6) {
+            val t = 2 * hour + i * 30 * minute
+            s = foldSample(s, StepSample(0, day, t, t)).state
+        }
+        // The real counter speaks again five hours later: only its true delta counts.
+        val r = foldSample(s, StepSample(50_150, day, 7 * hour, 7 * hour))
+        assertEquals(50L, r.added)
+        assertEquals(150L, r.state.currentDaySteps)
+    }
+
+    /**
+     * BOOT_COUNT also changes on a runtime restart, where uptime and the counter
+     * keep running. A wall-clock correction at the same time must not pass as a
+     * reboot and credit the whole since-boot counter.
+     */
+    @Test fun ok_softRestartPlusClockChangeIsNotAReboot() = runBlocking {
+        val uptime = 72 * hour
+        at(uptime, 60_000)
+        at(uptime + 10 * minute, 60_100)                  // 100 steps today
+        setBootCount(8)                                    // runtime restart: no real reboot
+        for (shift in listOf(10 * minute, -10 * minute, 5 * hour)) {
+            bootEpoch += shift                             // clock corrected by the user or NTP
+            at(uptime + 20 * minute, 60_110)
+            assertEquals("clock shift of ${shift / minute} min", 110L, store.snapshot.first().todaySteps)
+        }
+    }
+
     // ------------------------------------------------------------------
     // BUG: pruning is relative to the wall clock. One sample taken while the
     // clock is wrong (set ahead by more than a year) erases the whole history.

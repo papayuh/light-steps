@@ -20,6 +20,9 @@ data class StepCounterState(
     val lastDeliveredElapsedMillis: Long? = null,
     /** Consecutive fresh samples whose counter was below the high-water mark. */
     val counterDecreaseStreak: Int = 0,
+    /** Event time and counter of the newest sample in the current streak. */
+    val lastDecreasedElapsedMillis: Long? = null,
+    val lastDecreasedSensorValue: Long? = null,
 )
 
 /**
@@ -84,9 +87,24 @@ fun foldSample(prev: StepCounterState, sample: StepSample): StepFoldResult {
         // neither it nor a subsequent replay can re-add the lifetime counter.
         // But a run of fresh lower samples is the counter restarting on its own:
         // re-baseline (crediting nothing) instead of rejecting until it catches up.
-        val streak = prev.counterDecreaseStreak + 1
+        // Only a counter that keeps climbing from its new low at newer event times
+        // counts: a repeated value (e.g. a 0 re-sent on each registration) or a
+        // replay never builds the streak.
+        val lastLowTime = prev.lastDecreasedElapsedMillis
+        val lastLowValue = prev.lastDecreasedSensorValue
+        val streak = when {
+            prev.counterDecreaseStreak == 0 || lastLowTime == null || lastLowValue == null -> 1
+            sample.sensorSteps < lastLowValue -> 1
+            sample.elapsedMillis > lastLowTime && sample.sensorSteps > lastLowValue -> prev.counterDecreaseStreak + 1
+            else -> return reject("counter_decreased_without_reboot")
+        }
         if (streak < COUNTER_RESTART_STREAK) {
-            return StepFoldResult(prev.copy(counterDecreaseStreak = streak), 0L, false, "counter_decreased_without_reboot")
+            val state = prev.copy(
+                counterDecreaseStreak = streak,
+                lastDecreasedElapsedMillis = sample.elapsedMillis,
+                lastDecreasedSensorValue = sample.sensorSteps,
+            )
+            return StepFoldResult(state, 0L, false, "counter_decreased_without_reboot")
         }
         counterRestarted = true
     }
@@ -118,6 +136,8 @@ fun foldSample(prev: StepCounterState, sample: StepSample): StepFoldResult {
         currentDaySteps = previousTotal + added,
         sensorResetPending = false,
         counterDecreaseStreak = 0,
+        lastDecreasedElapsedMillis = null,
+        lastDecreasedSensorValue = null,
     )
     val note = when {
         implausible -> "implausible_delta"

@@ -42,7 +42,7 @@ private val Context.stepsDataStore by preferencesDataStore(
 const val DEFAULT_GOAL = 8000
 private const val DAYS_KEPT = 366
 
-/** A reboot moves boot wall-time by at least the previous uptime; clock sync jitter stays far below this. */
+/** Allowance for clock-sync jitter when comparing boot wall-times. */
 private const val BOOT_EPOCH_TOLERANCE_MS = 2 * 60_000L
 
 /** No human walks this far in a day; a larger stored total is corrupt, not data. */
@@ -176,8 +176,12 @@ class StepStore private constructor(
                 // Boot wall-time: constant within one boot, whatever the uptime.
                 val bootEpoch = reading.wallMillis?.let { it - reading.elapsedMillis }
                 val lastBootEpoch = store[Keys.BootEpochMillis]
-                val rebootProven = rebooted && bootEpoch != null && lastBootEpoch != null &&
-                    kotlin.math.abs(bootEpoch - lastBootEpoch) > BOOT_EPOCH_TOLERANCE_MS
+                // A real reboot moves boot wall-time forward by at least the old uptime.
+                // BOOT_COUNT also changes on a runtime restart, where the counter keeps
+                // running: a clock correction then must not pass as a reboot.
+                val lastUptime = store[Keys.LastDeliveredElapsedMillis]
+                val rebootProven = rebooted && bootEpoch != null && lastBootEpoch != null && lastUptime != null &&
+                    (bootEpoch - lastBootEpoch).let { it > BOOT_EPOCH_TOLERANCE_MS && it >= lastUptime - BOOT_EPOCH_TOLERANCE_MS }
                 val sample = StepSample(
                     reading.steps, reading.day, reading.elapsedMillis, reading.deliveredElapsedMillis, rebootProven,
                 )
@@ -189,8 +193,10 @@ class StepStore private constructor(
                 }
                 if (result.state == prev) continue
                 store[Keys.CounterDecreaseStreak] = result.state.counterDecreaseStreak
+                store.setOrRemove(Keys.LastDecreasedElapsedMillis, result.state.lastDecreasedElapsedMillis)
+                store.setOrRemove(Keys.LastDecreasedSensorValue, result.state.lastDecreasedSensorValue)
                 // A rejected sample changes nothing but the streak.
-                if (result.state.copy(counterDecreaseStreak = prev.counterDecreaseStreak) == prev) continue
+                if (result.rejection == "counter_decreased_without_reboot") continue
                 reading.boot?.let { store[Keys.BootCount] = it }
                 bootEpoch?.let { store[Keys.BootEpochMillis] = it }
                 val day = result.state.currentDay ?: reading.day
@@ -266,7 +272,13 @@ class StepStore private constructor(
         lastSampleElapsedMillis = this[Keys.LastSampleElapsedMillis],
         lastDeliveredElapsedMillis = this[Keys.LastDeliveredElapsedMillis],
         counterDecreaseStreak = this[Keys.CounterDecreaseStreak] ?: 0,
+        lastDecreasedElapsedMillis = this[Keys.LastDecreasedElapsedMillis],
+        lastDecreasedSensorValue = this[Keys.LastDecreasedSensorValue],
     )
+
+    private fun MutablePreferences.setOrRemove(key: Preferences.Key<Long>, value: Long?) {
+        if (value == null) remove(key) else this[key] = value
+    }
 
     private object Keys {
         val Goal = intPreferencesKey("goal")
@@ -280,6 +292,8 @@ class StepStore private constructor(
         val LastSampleWallMillis = longPreferencesKey("last_sample_wall_ms")
         val BootEpochMillis = longPreferencesKey("boot_epoch_ms")
         val CounterDecreaseStreak = intPreferencesKey("counter_decrease_streak")
+        val LastDecreasedElapsedMillis = longPreferencesKey("last_decreased_elapsed_ms")
+        val LastDecreasedSensorValue = longPreferencesKey("last_decreased_sensor_value")
         val PoisonCleaned = booleanPreferencesKey("poison_cleaned_v1")
     }
 
